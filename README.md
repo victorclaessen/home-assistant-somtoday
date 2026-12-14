@@ -1,7 +1,7 @@
 > **Fork.** This is a fork of
 > [digital-IMEI/home-assistant-somtoday](https://github.com/digital-IMEI/home-assistant-somtoday),
 > maintained by [@victorclaessen](https://github.com/victorclaessen). It adds schedule
-> changes and cancellations (`afspraakitems`), a Roostertoetsen calendar, a
+> changes and cancellations (`afspraakitems`), Roostertoetsen and Afspraken calendars, a
 > Laatste cijfer sensor and a Klas sensor (stamgroep). All credit for the original integration goes to digital-IMEI;
 > please report issues with this fork here, not upstream.
 # Somtoday for Home Assistant
@@ -36,6 +36,8 @@ depends on school/account permissions and has not been confirmed for all account
 - School dropdown and browser login (password stays on the school's login page).
 - Two source calendars per child: **Name · Rooster** with only category Rooster appointments and
   **Name · Schooldag** with one event from the first lesson start through the last lesson end.
+- Fork: **Name · Roostertoetsen** with tests scheduled in the timetable (category Toets) and
+  **Name · Afspraken** with every other timetable appointment, such as a herkansing (no breaks).
 - Export one event per school day, from the first lesson to the end of the last lesson.
 - Independently export individual active lessons to another calendar, or the same calendar.
 - Export published Somtoday holidays using one of three all-day event layouts.

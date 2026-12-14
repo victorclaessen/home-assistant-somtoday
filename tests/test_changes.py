@@ -1,7 +1,11 @@
 from datetime import date, datetime
 from types import SimpleNamespace
 
-from custom_components.somtoday.calendar import SomtodayCalendar, SomtodayScheduleTestCalendar
+from custom_components.somtoday.calendar import (
+    SomtodayCalendar,
+    SomtodayOtherCalendar,
+    SomtodayScheduleTestCalendar,
+)
 from custom_components.somtoday.changes import iso_weeks, merge_changes
 from custom_components.somtoday.export import desired_events
 from custom_components.somtoday.models import school_day_bounds
@@ -122,3 +126,32 @@ def test_schedule_tests_get_their_own_calendar():
     assert [e.summary for e in tests] == ["Nederlands"]
     assert tests[0].description.splitlines()[:2] == [
         "Status: gewijzigd", "Wijziging: De toets is verplaatst (komt van wo 9:20u)."]
+
+
+def test_other_appointments_get_their_own_calendar():
+    """A herkansing (category Activiteit) is no lesson and no test, but is shown."""
+    les = appointment("2026-12-14T14:30", "2026-12-14T15:20", "Frans", "fa", 6)
+    herkansing = appointment("2026-12-14T15:30", "2026-12-14T16:20", "", "", None, "AULA")
+    herkansing["afspraakType"] = {"categorie": "Activiteit", "naam": "Activiteit"}
+    herkansing["additionalObjects"] = {}
+    herkansing["titel"] = "Herkansing en Inhaalmoment AK SO H1 en H2"
+    pauze = appointment("2026-12-14T10:10", "2026-12-14T10:30", "", "", None, "")
+    pauze["afspraakType"] = {"categorie": "Activiteit", "naam": "Pauze"}
+    pauze["additionalObjects"] = {}
+    pauze["titel"] = "Pauze"
+    toets = appointment("2026-12-14T08:30", "2026-12-14T09:20", "Nederlands", "ne", 1)
+    toets["afspraakType"] = {"categorie": "Toets", "naam": "Toets"}
+    data = {"appointments_by_student": {"a": [toets, pauze, les, herkansing]}}
+    window = (datetime.fromisoformat("2026-12-14T00:00:00+01:00"),
+              datetime.fromisoformat("2026-12-15T00:00:00+01:00"))
+    calendars = {}
+    for cls in (SomtodayCalendar, SomtodayScheduleTestCalendar, SomtodayOtherCalendar):
+        calendar = object.__new__(cls)
+        calendar.student = "a"
+        calendar.coordinator = SimpleNamespace(data=data)
+        calendars[cls] = calendar._events(*window)
+    assert [e.summary for e in calendars[SomtodayCalendar]] == ["Frans"]
+    assert [e.summary for e in calendars[SomtodayScheduleTestCalendar]] == ["Nederlands"]
+    other = calendars[SomtodayOtherCalendar]
+    assert [e.summary for e in other] == ["Herkansing en Inhaalmoment AK SO H1 en H2"]
+    assert other[0].location == "AULA"

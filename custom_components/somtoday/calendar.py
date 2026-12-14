@@ -15,7 +15,13 @@ from .device import student_device_info
 from .const import DOMAIN
 from .coordinator import SomtodayCoordinator
 from .assessments import assessment_description, assessment_summary
-from .models import appointment_category, automatic_day_titles, parse_datetime, school_day_appointments
+from .models import (
+    appointment_category,
+    automatic_day_titles,
+    is_active_school_appointment,
+    parse_datetime,
+    school_day_appointments,
+)
 from .export import item_id
 from .text import plain_text
 
@@ -52,6 +58,7 @@ async def async_setup_entry(
             (
                 SomtodayCalendar(coordinator, entry, student, legacy),
                 SomtodayScheduleTestCalendar(coordinator, entry, student),
+                SomtodayOtherCalendar(coordinator, entry, student),
                 SomtodaySchoolDayCalendar(coordinator, entry, student, legacy),
                 SomtodayAssessmentCalendar(coordinator, entry, student),
             )
@@ -88,10 +95,17 @@ class SomtodayCalendar(CoordinatorEntity[SomtodayCoordinator], CalendarEntity):
         super()._handle_coordinator_update()
         self.async_update_event_listeners()
 
+    def _matches(self, item) -> bool:
+        return appointment_category(item) == self._category
+
+    def _summary(self, item) -> str:
+        subject = ((item.get("additionalObjects") or {}).get("vak") or {}).get("naam")
+        return str(subject or item.get("titel") or "Somtoday")
+
     def _events(self, start: datetime, end: datetime | None) -> list[CalendarEvent]:
         events: list[CalendarEvent] = []
         for item in self.coordinator.data.get("appointments_by_student", {}).get(self.student, []):
-            if appointment_category(item) != self._category:
+            if not self._matches(item):
                 continue
             cancelled = bool(item.get("_somtoday_cancelled"))
             if str(item.get("afspraakStatus", "ACTIEF")).upper() != "ACTIEF" and not cancelled:
@@ -103,9 +117,7 @@ class SomtodayCalendar(CoordinatorEntity[SomtodayCoordinator], CalendarEntity):
                 continue
             if event_end < start or (end is not None and event_start > end):
                 continue
-            additional = item.get("additionalObjects") or {}
-            subject = (additional.get("vak") or {}).get("naam")
-            summary = str(subject or item.get("titel") or "Somtoday")
+            summary = self._summary(item)
             if cancelled:
                 summary += " (valt uit)"
             events.append(
@@ -279,3 +291,31 @@ class SomtodayScheduleTestCalendar(SomtodayCalendar):
         super().__init__(coordinator, entry, student)
         self._attr_name = "Roostertoetsen"
         self._attr_unique_id = f"{entry.entry_id}_{self.student}_schedule_tests"
+
+
+class SomtodayOtherCalendar(SomtodayCalendar):
+    """Other appointments in the timetable (any category but Rooster and Toets).
+
+    For example a "Herkansing en Inhaalmoment": the pupil app shows it in the
+    timetable (in green), but it is neither a lesson nor a scheduled test. The
+    same split as the "other appointments" export; breaks are left out.
+    """
+
+    _attr_icon = "mdi:calendar-star"
+    _category = None
+
+    def __init__(self, coordinator: SomtodayCoordinator, entry: ConfigEntry, student) -> None:
+        super().__init__(coordinator, entry, student)
+        self._attr_name = "Afspraken"
+        self._attr_unique_id = f"{entry.entry_id}_{self.student}_other_appointments"
+
+    def _matches(self, item) -> bool:
+        if appointment_category(item) in {"rooster", "toets"}:
+            return False
+        return is_active_school_appointment(item) or bool(item.get("_somtoday_cancelled"))
+
+    def _summary(self, item) -> str:
+        # The title says what it is ("Herkansing en Inhaalmoment ..."); the
+        # subject, if any, is often just the section.
+        subject = ((item.get("additionalObjects") or {}).get("vak") or {}).get("naam")
+        return str(item.get("titel") or subject or "Somtoday")
