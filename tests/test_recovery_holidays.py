@@ -56,3 +56,25 @@ async def test_reauth_preserves_entry_and_rejects_different_children(account_mat
     else:
         assert result["errors"]["base"] == "wrong_account"
         flow.async_update_reload_and_abort.assert_not_called()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("account_matches", [True, False])
+async def test_reconfigure_switches_to_pupil_account_with_same_children(account_matches):
+    """A pupil's own sign-in may replace a parent's, as long as the children match."""
+    flow = SomtodayConfigFlow()
+    flow.context = {"source": "reconfigure"}
+    flow._organization = {"uuid": "school"}
+    flow._state = "state"
+    flow._client = SimpleNamespace(exchange_code=AsyncMock(return_value={"access_token": "pupil"}), students=AsyncMock(return_value=[{"links": [{"id": "a"}]}]))
+    flow.async_set_unique_id = AsyncMock()
+    entry = SimpleNamespace(unique_id="school:a" if account_matches else "school:a,b")
+    flow._get_reconfigure_entry = Mock(return_value=entry)
+    flow.async_update_reload_and_abort = Mock(return_value={"type": "abort"})
+    result = await flow.async_step_authorize({"callback_url": "somtoday://callback?code=test&state=state"})
+    if account_matches:
+        flow.async_update_reload_and_abort.assert_called_once_with(
+            entry, data_updates={"token": {"access_token": "pupil"}}, reason="reconfigure_successful")
+    else:
+        assert result["errors"]["base"] == "wrong_account"
+        flow.async_update_reload_and_abort.assert_not_called()

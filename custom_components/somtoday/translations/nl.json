@@ -32,7 +32,8 @@
     "abort": {
       "already_configured": "Dit Somtoday-account is al ingesteld.",
       "sso_not_available": "Deze school biedt geen ondersteunde SSO-login aan.",
-      "reauth_successful": "Opnieuw ingelogd. Entiteiten en agenda-instellingen zijn behouden."
+      "reauth_successful": "Opnieuw ingelogd. Entiteiten en agenda-instellingen zijn behouden.",
+      "reconfigure_successful": "Somtoday-aanmelding vervangen. Je entiteiten en exportinstellingen zijn behouden."
     }
   },
   "options": {

@@ -327,6 +327,12 @@ class SomtodayClient:
                 )
                 response.raise_for_status()
                 response.release()
+        except ClientResponseError as err:
+            if err.status == 403:
+                raise SomtodayApiError(
+                    "Homework completion write failed: Somtoday refused it (HTTP 403). A parent "
+                    "account cannot tick homework; sign in as the pupil (Reconfigure)") from err
+            raise SomtodayApiError(f"Homework completion write failed (HTTP {err.status})") from err
         except (ClientError, TimeoutError) as err:
             raise SomtodayApiError("Homework completion write failed; check account permission") from err
 

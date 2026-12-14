@@ -32,7 +32,8 @@
     "abort": {
       "already_configured": "This Somtoday account is already configured.",
       "sso_not_available": "This school does not offer a supported SSO sign-in.",
-      "reauth_successful": "Somtoday sign-in renewed. Your entities and export settings have been retained."
+      "reauth_successful": "Somtoday sign-in renewed. Your entities and export settings have been retained.",
+      "reconfigure_successful": "Somtoday sign-in replaced. Your entities and export settings have been retained."
     }
   },
   "options": {

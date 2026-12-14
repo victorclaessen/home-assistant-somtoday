@@ -107,6 +107,23 @@ async def test_homework_write_body_and_redacted_failure():
         await client.set_homework_done("not-an-id", "456", True)
 
 
+
+@pytest.mark.asyncio
+async def test_homework_write_403_says_parent_accounts_cannot_tick():
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+    from aiohttp import ClientResponseError
+    response = Mock()
+    response.raise_for_status = Mock(side_effect=ClientResponseError(Mock(), (), status=403))
+    client = SomtodayClient(SimpleNamespace(put=AsyncMock(return_value=response)),
+                            {"access_token": "secret", "expires_at": 9999999999})
+    with pytest.raises(SomtodayApiError, match="HTTP 403.*sign in as the pupil"):
+        await client.set_homework_done("123", "456", True)
+    response.raise_for_status.side_effect = ClientResponseError(Mock(), (), status=400)
+    with pytest.raises(SomtodayApiError, match=r"HTTP 400"):
+        await client.set_homework_done("123", "456", True)
+
+
 @pytest.mark.asyncio
 async def test_assignment_failures_identify_each_source_without_partial_snapshot():
     from aiohttp import ClientResponseError

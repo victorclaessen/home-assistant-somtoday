@@ -68,6 +68,19 @@ class SomtodayConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         self._provider = entry_data.get(CONF_PROVIDER)
         return await self._start_authorization()
 
+    async def async_step_reconfigure(self, user_input=None):
+        """Sign in again, e.g. with the pupil's own account instead of a parent's.
+
+        Only an account with exactly the same children is accepted, so entities,
+        calendars and options stay as they are. A pupil's own account is needed to
+        tick homework off: Somtoday refuses that for parent accounts.
+        """
+        entry_data = self._get_reconfigure_entry().data
+        self._client = SomtodayClient(async_get_clientsession(self.hass))
+        self._organization = entry_data[CONF_ORGANIZATION]
+        self._provider = entry_data.get(CONF_PROVIDER)
+        return await self._start_authorization()
+
     async def async_step_user(self, user_input=None):
         """Show all available Somtoday organizations in a dropdown."""
         errors: dict[str, str] = {}
@@ -180,8 +193,10 @@ class SomtodayConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                     )
                     unique_id = f"{self._organization['uuid']}:{','.join(student_ids)}"
                     await self.async_set_unique_id(unique_id)
-                    if self.context.get("source") == "reauth":
-                        entry = self._get_reauth_entry()
+                    source = self.context.get("source")
+                    if source in ("reauth", "reconfigure"):
+                        entry = (self._get_reauth_entry() if source == "reauth"
+                                 else self._get_reconfigure_entry())
                         if entry.unique_id != unique_id:
                             errors["base"] = "wrong_account"
                             return self.async_show_form(
@@ -189,6 +204,11 @@ class SomtodayConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                                 description_placeholders={"authorize_url": self._authorize_url},
                                 data_schema=vol.Schema({vol.Required("callback_url"): str}),
                                 errors=errors,
+                            )
+                        if source == "reconfigure":
+                            return self.async_update_reload_and_abort(
+                                entry, data_updates={CONF_TOKEN: token},
+                                reason="reconfigure_successful",
                             )
                         return self.async_update_reload_and_abort(
                             entry, data_updates={CONF_TOKEN: token}

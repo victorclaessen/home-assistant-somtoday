@@ -41,6 +41,9 @@ depends on school/account permissions and has not been confirmed for all account
 - Fork: action **somtoday.set_homework_done** (`assignment_id`, `done`) ticks homework off in
   Somtoday, or opens it again. With homework in lesson descriptions, each line ends in its id,
   e.g. `• Lees par 4.2 — Openstaand [#123456789]`.
+  Somtoday only accepts this from the pupil's own account (a parent account gets HTTP 403):
+  switch with **Reconfigure** on the integration and sign in as the pupil; entities stay as
+  they are, as long as the account has the same children.
 - Export one event per school day, from the first lesson to the end of the last lesson.
 - Independently export individual active lessons to another calendar, or the same calendar.
 - Export published Somtoday holidays using one of three all-day event layouts.
