@@ -335,5 +335,25 @@
         "contains": "Contains text"
       }
     }
+  },
+  "services": {
+    "set_homework_done": {
+      "name": "Set homework done",
+      "description": "Ticks a homework item as done (or undone) for the pupil in Somtoday, like the tick in the pupil app. Only homework the integration currently has can be changed.",
+      "fields": {
+        "assignment_id": {
+          "name": "Homework id",
+          "description": "The number at the end of a homework line in a lesson description, e.g. [#123456789]."
+        },
+        "done": {
+          "name": "Done",
+          "description": "On ticks it off, off makes it open again."
+        },
+        "student_id": {
+          "name": "Pupil id",
+          "description": "Only needed when the same homework belongs to more than one pupil of a parent account."
+        }
+      }
+    }
   }
 }

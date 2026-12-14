@@ -1,0 +1,16 @@
+set_homework_done:
+  fields:
+    assignment_id:
+      required: true
+      example: "123456789"
+      selector:
+        text:
+    done:
+      required: true
+      default: true
+      selector:
+        boolean:
+    student_id:
+      required: false
+      selector:
+        text:

@@ -55,7 +55,7 @@ def assignment(identifier="1", source="appointment"):
 def test_unique_match_preserves_description_and_child_progress():
     original = lesson()
     result = lesson_homework([original], [assignment()], "a", FIRST, LAST)
-    assert result[0]["omschrijving"] == "Room 211\n\nHuiswerk\n• Chapter 2 · Exercises 1–8 — Openstaand"
+    assert result[0]["omschrijving"] == "Room 211\n\nHuiswerk\n• Chapter 2 · Exercises 1–8 — Openstaand [#1]"
     assert original == lesson()
     assert "Voltooid" in lesson_homework([original], [assignment()], "b", FIRST, LAST)[0]["omschrijving"]
     assert "Openstaand" not in lesson_homework([original], [assignment()], "c", FIRST, LAST)[0]["omschrijving"]

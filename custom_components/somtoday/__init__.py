@@ -12,6 +12,7 @@ from .api import SomtodayClient
 from .const import CONF_TOKEN, DOMAIN
 from .coordinator import SomtodayCoordinator
 from .export import item_id
+from .services import async_setup_services
 from .sync import target_entity
 
 PLATFORMS = [
@@ -70,6 +71,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         hass, entry, coordinator.data.get("students", [])
     )
     hass.data.setdefault(DOMAIN, {})[entry.entry_id] = coordinator
+    async_setup_services(hass)
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     entry.async_on_unload(entry.add_update_listener(async_options_updated))
 

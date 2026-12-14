@@ -335,5 +335,25 @@
         "contains": "Bevat tekst"
       }
     }
+  },
+  "services": {
+    "set_homework_done": {
+      "name": "Huiswerk afvinken",
+      "description": "Vinkt huiswerk af als gemaakt (of zet het terug op open) voor de leerling in Somtoday, zoals het vinkje in de leerlingapp. Alleen huiswerk dat de integratie nu kent kan worden aangepast.",
+      "fields": {
+        "assignment_id": {
+          "name": "Huiswerk-id",
+          "description": "Het nummer aan het eind van een huiswerkregel in een lesomschrijving, bv. [#123456789]."
+        },
+        "done": {
+          "name": "Gemaakt",
+          "description": "Aan vinkt af, uit zet het weer open."
+        },
+        "student_id": {
+          "name": "Leerling-id",
+          "description": "Alleen nodig als hetzelfde huiswerk bij meer leerlingen van een ouderaccount hoort."
+        }
+      }
+    }
   }
 }

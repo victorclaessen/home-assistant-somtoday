@@ -48,6 +48,8 @@ def lesson_homework(appointments, assignments, student, first, last):
             continue
         if value["made"] is not None:
             text += " — " + ("Voltooid" if value["made"] else "Openstaand")
+        # The id lets a dashboard or screen tick it off with somtoday.set_homework_done.
+        text += f" [#{value['id']}]"
         additions.setdefault(matches[0], []).append("• " + text)
     for index, lines in additions.items():
         original = homework_text(result[index].get("omschrijving"))

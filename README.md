@@ -38,6 +38,9 @@ depends on school/account permissions and has not been confirmed for all account
   **Name · Schooldag** with one event from the first lesson start through the last lesson end.
 - Fork: **Name · Roostertoetsen** with tests scheduled in the timetable (category Toets) and
   **Name · Afspraken** with every other timetable appointment, such as a herkansing (no breaks).
+- Fork: action **somtoday.set_homework_done** (`assignment_id`, `done`) ticks homework off in
+  Somtoday, or opens it again. With homework in lesson descriptions, each line ends in its id,
+  e.g. `• Lees par 4.2 — Openstaand [#123456789]`.
 - Export one event per school day, from the first lesson to the end of the last lesson.
 - Independently export individual active lessons to another calendar, or the same calendar.
 - Export published Somtoday holidays using one of three all-day event layouts.
