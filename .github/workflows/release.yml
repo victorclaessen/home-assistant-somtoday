@@ -26,6 +26,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           ref: ${{ env.TARGET_SHA }}
+          fetch-depth: 0   # history, for the release notes below
 
       - name: Read integration version
         id: version
@@ -62,8 +63,18 @@ jobs:
           if [[ "$TAG" == *-* ]]; then
             prerelease+=(--prerelease)
           fi
+          # Fork: release notes from docs/releases/<tag>.md if present, otherwise
+          # from the message of the commit that set this version in manifest.json
+          # (without co-author lines), so a later merge or workflow commit does
+          # not become the release text.
+          notes="docs/releases/${TAG}.md"
+          if [[ ! -f "$notes" ]]; then
+            notes="$RUNNER_TEMP/notes.md"
+            git log -1 --format=%B "$TARGET_SHA" -- custom_components/somtoday/manifest.json \
+              | grep -v -E '^(Co-Authored-By|Claude-Session):' > "$notes"
+          fi
           gh release create "$TAG" \
             --target "$TARGET_SHA" \
             --title "$TAG" \
             "${prerelease[@]}" \
-            --notes-file "docs/releases/${TAG}.md"
+            --notes-file "$notes"
