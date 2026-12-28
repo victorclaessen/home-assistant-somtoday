@@ -19,5 +19,18 @@ class TranslationTests(unittest.TestCase):
                 self.assertTrue(data["config"]["step"]["user"]["data"]["organization"])
         self.assertEqual(source, json.loads((ROOT / "translations/en.json").read_text()))
 
+    def test_extension_download_and_guide_are_visible_before_sign_in(self):
+        for language, guide in (("en", "README.en.md"), ("nl", "README.md")):
+            data = json.loads((ROOT / "translations" / f"{language}.json").read_text())
+            for name in ("user", "login", "auth"):
+                with self.subTest(language=language, step=name):
+                    description = data["config"]["step"][name]["description"]
+                    self.assertIn("]({download_url})", description)
+                    self.assertIn("]({guide_base}/" + guide + ")", description)
+                    if name != "auth":
+                        for term in ("{edge_settings}", "{chrome_settings}", "manifest.json"):
+                            self.assertIn(term, description)
+
+
 if __name__ == "__main__":
     unittest.main()

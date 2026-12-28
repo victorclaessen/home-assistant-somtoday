@@ -12,6 +12,7 @@ from homeassistant import config_entries
 from homeassistant.components.calendar.const import CalendarEntityFeature
 from homeassistant.core import callback
 from homeassistant.data_entry_flow import section
+from homeassistant.helpers import config_entry_oauth2_flow as oauth2
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.selector import NumberSelector, NumberSelectorConfig, NumberSelectorMode
 from homeassistant.helpers.selector import SelectSelector, SelectSelectorConfig, SelectSelectorMode
@@ -25,6 +26,8 @@ from .api import (
     generate_pkce,
 )
 from .const import (
+    AUTHORIZE_URL,
+    CLIENT_ID,
     CONF_ORGANIZATION,
     CONF_PROVIDER,
     CONF_TOKEN,
@@ -32,7 +35,27 @@ from .const import (
     HOLIDAY_MODE_DAILY,
     HOLIDAY_MODE_FULL_WEEKS,
     HOLIDAY_MODE_SCHOOL_DAYS,
+    TOKEN_URL,
 )
+
+# Only the automatic flow opts into the browser rewrite. The extension strips
+# this marker before returning HA's unmodified, signed state to its callback.
+STATE_PREFIX = "ha-somtoday-v1."
+MANUAL_LOGIN = "manual_login"
+EXTENSION_LINKS = {
+    "download_url": (
+        "https://raw.githubusercontent.com/digital-IMEI/home-assistant-somtoday/"
+        "02bb06d6c5ed18a8130f9f17dd95358359c95c2e/downloads/Somtoday-inloghulp-1.1.0.zip"
+    ),
+    "guide_base": (
+        "https://github.com/digital-IMEI/home-assistant-somtoday/blob/v0.12.0/oauth_rewriter"
+    ),
+}
+INSTALL_HELP = {
+    **EXTENSION_LINKS,
+    "edge_settings": "edge://extensions",
+    "chrome_settings": "chrome://extensions",
+}
 
 HOLIDAY_MODE_CHOICES = {
     HOLIDAY_MODE_SCHOOL_DAYS: "One event · Somtoday dates",
@@ -60,13 +83,29 @@ class SomtodayConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         self._verifier = ""
         self._state = ""
         self._authorize_url = ""
+        self._manual = False
+        self._external_code: str | None = None
 
     async def async_step_reauth(self, entry_data):
         """Renew credentials in place, retaining calendar ownership and options."""
         self._client = SomtodayClient(async_get_clientsession(self.hass))
         self._organization = entry_data[CONF_ORGANIZATION]
         self._provider = entry_data.get(CONF_PROVIDER)
-        return await self._start_authorization()
+        if "my" not in self.hass.config.components:
+            return await self._start_authorization()
+        return await self.async_step_login()
+
+    async def async_step_login(self, user_input=None, *, error=None):
+        """Start reauth or reconfigure on confirmation, or retry with a fresh PKCE pair."""
+        if user_input is not None:
+            self._manual = user_input.get(MANUAL_LOGIN, False)
+            return await self._start_authorization()
+        return self.async_show_form(
+            step_id="login",
+            description_placeholders=dict(INSTALL_HELP),
+            data_schema=vol.Schema({vol.Optional(MANUAL_LOGIN, default=False): bool}),
+            errors={"base": error} if error else {},
+        )
 
     async def async_step_reconfigure(self, user_input=None):
         """Sign in again, e.g. with the pupil's own account instead of a parent's.
@@ -79,7 +118,9 @@ class SomtodayConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         self._client = SomtodayClient(async_get_clientsession(self.hass))
         self._organization = entry_data[CONF_ORGANIZATION]
         self._provider = entry_data.get(CONF_PROVIDER)
-        return await self._start_authorization()
+        if "my" not in self.hass.config.components:
+            return await self._start_authorization()
+        return await self.async_step_login()
 
     async def async_step_user(self, user_input=None):
         """Show all available Somtoday organizations in a dropdown."""
@@ -114,6 +155,7 @@ class SomtodayConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             if selected is None:
                 errors["base"] = "organization_not_found"
             else:
+                self._manual = user_input.get(MANUAL_LOGIN, False)
                 return await self._select_organization(selected)
 
         choices = {
@@ -121,14 +163,15 @@ class SomtodayConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             for item in self._organizations
             if item.get("uuid")
         }
-        schema = (
-            vol.Schema({vol.Required(CONF_ORGANIZATION): vol.In(choices)})
-            if choices
-            else vol.Schema({})
-        )
+        fields = {}
+        if choices:
+            fields[vol.Required(CONF_ORGANIZATION)] = vol.In(choices)
+            if "my" in self.hass.config.components:
+                fields[vol.Optional(MANUAL_LOGIN, default=False)] = bool
         return self.async_show_form(
             step_id="user",
-            data_schema=schema,
+            description_placeholders=dict(INSTALL_HELP),
+            data_schema=vol.Schema(fields),
             errors=errors,
         )
 
@@ -160,82 +203,142 @@ class SomtodayConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         )
 
     async def _start_authorization(self):
+        """Use HA's callback when available, keeping Somtoday's registered URI."""
+        self._external_code = None
         self._verifier, challenge = generate_pkce()
-        self._state = secrets.token_urlsafe(16)
-        self._authorize_url = build_authorize_url(
-            self._organization["uuid"], challenge, self._state
+        if self._manual or "my" not in self.hass.config.components:
+            self._state = secrets.token_urlsafe(16)
+            self._authorize_url = build_authorize_url(
+                self._organization["uuid"], challenge, self._state
+            )
+            return await self.async_step_authorize()
+
+        # HA signs the flow ID and My Home Assistant destination. Somtoday
+        # requires the same native redirect URI at authorization and exchange.
+        implementation = oauth2.LocalOAuth2Implementation(
+            self.hass, DOMAIN, CLIENT_ID, "", AUTHORIZE_URL, TOKEN_URL
         )
-        return await self.async_step_authorize()
+        ha_url = await implementation.async_generate_authorize_url(self.flow_id)
+        signed_state = parse_qs(urlparse(ha_url).query)["state"][0]
+        self._authorize_url = build_authorize_url(
+            self._organization["uuid"], challenge, STATE_PREFIX + signed_state
+        )
+        return await self.async_step_auth()
+
+    async def async_step_auth(self, user_input=None):
+        """HA verifies the signed state before dispatching its decoded payload."""
+        if user_input is None:
+            return self.async_external_step(
+                step_id="auth",
+                url=self._authorize_url,
+                description_placeholders=dict(EXTENSION_LINKS),
+            )
+
+        state = user_input.get("state")
+        code = user_input.get("code")
+        if (
+            isinstance(state, dict)
+            and state.get("flow_id") == self.flow_id
+            and state.get("redirect_uri") == oauth2.MY_AUTH_CALLBACK_PATH
+            and "error" not in user_input
+            and isinstance(code, str)
+            and code
+        ):
+            self._external_code = code
+        else:
+            self._external_code = None
+        return self.async_external_step_done(next_step_id="finish")
+
+    async def async_step_finish(self, user_input=None):
+        """Resume in the original dialog after HA closes the OAuth window."""
+        code, self._external_code = self._external_code, None
+        if not code:
+            return await self.async_step_login(error="login_interrupted")
+        return await self._finish_login(code, manual=False)
 
     async def async_step_authorize(self, user_input=None):
-        """Accept the callback URI after interactive SSO login."""
-        errors: dict[str, str] = {}
-        if user_input is not None:
-            parsed = urlparse(user_input["callback_url"].strip())
-            query = parse_qs(parsed.query)
-            code = query.get("code", [None])[0]
-            state = query.get("state", [None])[0]
-            if not code or state != self._state:
-                errors["base"] = "invalid_callback"
-            else:
-                try:
-                    token = await self._client.exchange_code(code, self._verifier)
-                    students = await self._client.students()
-                except SomtodayAuthenticationError:
-                    errors["base"] = "invalid_auth"
-                except SomtodayApiError:
-                    errors["base"] = "cannot_connect"
-                else:
-                    student_ids = sorted(
-                        str((item.get("links") or [{}])[0].get("id", ""))
-                        for item in students
-                        if (item.get("links") or [{}])[0].get("id")
-                    )
-                    unique_id = f"{self._organization['uuid']}:{','.join(student_ids)}"
-                    await self.async_set_unique_id(unique_id)
-                    source = self.context.get("source")
-                    if source in ("reauth", "reconfigure"):
-                        entry = (self._get_reauth_entry() if source == "reauth"
-                                 else self._get_reconfigure_entry())
-                        if entry.unique_id != unique_id:
-                            errors["base"] = "wrong_account"
-                            return self.async_show_form(
-                                step_id="authorize",
-                                description_placeholders={"authorize_url": self._authorize_url},
-                                data_schema=vol.Schema({vol.Required("callback_url"): str}),
-                                errors=errors,
-                            )
-                        if source == "reconfigure":
-                            return self.async_update_reload_and_abort(
-                                entry, data_updates={CONF_TOKEN: token},
-                                reason="reconfigure_successful",
-                            )
-                        return self.async_update_reload_and_abort(
-                            entry, data_updates={CONF_TOKEN: token}
-                        )
-                    self._abort_if_unique_id_configured()
-                    student_names = ", ".join(
-                        str(item.get("roepnaam") or item.get("achternaam") or "Leerling")
-                        for item in students
-                    )
-                    title = student_names or str(
-                        self._organization.get("naam", "Somtoday")
-                    )
-                    return self.async_create_entry(
-                        title=title,
-                        data={
-                            CONF_ORGANIZATION: self._organization,
-                            CONF_PROVIDER: self._provider,
-                            CONF_TOKEN: token,
-                        },
-                    )
+        """Support the existing manual flow without the redirect extension."""
+        if user_input is None:
+            return self._manual_form()
+        try:
+            query = parse_qs(
+                urlparse(user_input["callback_url"].strip()).query,
+                keep_blank_values=True,
+            )
+        except ValueError:
+            return self._manual_form("invalid_callback")
+        codes = query.get("code", [])
+        if (
+            not self._state
+            or query.get("state") != [self._state]
+            or len(codes) != 1
+            or not codes[0]
+            or "error" in query
+        ):
+            return self._manual_form("invalid_callback")
+        return await self._finish_login(codes[0], manual=True)
 
+    def _manual_form(self, error=None):
         return self.async_show_form(
             step_id="authorize",
             description_placeholders={"authorize_url": self._authorize_url},
             data_schema=vol.Schema({vol.Required("callback_url"): str}),
-            errors=errors,
+            errors={"base": error} if error else {},
         )
+
+    async def _finish_login(self, code: str, *, manual: bool):
+        """Both paths share PKCE exchange and the existing account check."""
+        try:
+            await self._client.exchange_code(code, self._verifier)
+            students = await self._client.students()
+            # Checking the students can itself refresh and rotate the grant.
+            token = dict(self._client.token)
+        except SomtodayAuthenticationError:
+            error = "invalid_auth"
+        except SomtodayApiError:
+            error = "cannot_connect"
+        else:
+            student_ids = sorted(
+                str((item.get("links") or [{}])[0].get("id", ""))
+                for item in students
+                if (item.get("links") or [{}])[0].get("id")
+            )
+            unique_id = f"{self._organization['uuid']}:{','.join(student_ids)}"
+            source = self.context.get("source")
+            if source in ("reauth", "reconfigure"):
+                entry = (self._get_reauth_entry() if source == "reauth"
+                         else self._get_reconfigure_entry())
+                if entry.unique_id == unique_id and student_ids:
+                    if source == "reconfigure":
+                        return self.async_update_reload_and_abort(
+                            entry, data_updates={CONF_TOKEN: token},
+                            reason="reconfigure_successful",
+                        )
+                    return self.async_update_reload_and_abort(
+                        entry, data_updates={CONF_TOKEN: token}
+                    )
+                error = "wrong_account"
+            elif not student_ids:
+                error = "no_students"
+            else:
+                await self.async_set_unique_id(unique_id)
+                self._abort_if_unique_id_configured()
+                title = ", ".join(
+                    str(item.get("roepnaam") or item.get("achternaam") or "Leerling")
+                    for item in students
+                )
+                return self.async_create_entry(
+                    title=title,
+                    data={
+                        CONF_ORGANIZATION: self._organization,
+                        CONF_PROVIDER: self._provider,
+                        CONF_TOKEN: token,
+                    },
+                )
+
+        if manual:
+            return self._manual_form(error)
+        return await self.async_step_login(error=error)
 
 
 class SomtodayOptionsFlow(config_entries.OptionsFlow):
@@ -291,6 +394,8 @@ class SomtodayOptionsFlow(config_entries.OptionsFlow):
         for kind in ("appointment", "day", "week"):
             key = f"homework_include_{kind}"
             route[key] = self._old_options().get(key, True)
+        if "homework_weekly_friday" in self._old_options():
+            route["homework_weekly_friday"] = self._old_options()["homework_weekly_friday"]
         if getattr(self, "_enable_homework", False):
             route.update(self._homework_route)
         if getattr(self, "_enable_absences", False):
@@ -489,6 +594,9 @@ class SomtodayOptionsFlow(config_entries.OptionsFlow):
                     "homework_list": user_input.get("homework_list", ""),
                     "homework_title": user_input.get("homework_title", old.get("homework_title", "{student} · {subject} · {topic}")),
                     "homework_bidirectional": user_input.get("homework_bidirectional", False),
+                    "homework_weekly_friday": user_input.get(
+                        "homework_weekly_friday", old.get("homework_weekly_friday", True)
+                    ),
                     **{f"homework_include_{kind}": user_input.get(f"homework_include_{kind}", old.get(f"homework_include_{kind}", True)) for kind in ("appointment", "day", "week")},
                 }
                 self._absence_route = {
@@ -623,6 +731,9 @@ class SomtodayOptionsFlow(config_entries.OptionsFlow):
         if getattr(self, "_enable_homework", False):
             for kind in ("appointment", "day", "week"):
                 title_schema[vol.Required(f"homework_include_{kind}", default=old.get(f"homework_include_{kind}", True))] = bool
+            title_schema[vol.Required(
+                "homework_weekly_friday", default=old.get("homework_weekly_friday", True)
+            )] = bool
             todo_key = vol.Required("homework_list")
             if old.get("homework_list") in todo_choices:
                 todo_key = vol.Required("homework_list", default=old["homework_list"])
@@ -643,7 +754,7 @@ class SomtodayOptionsFlow(config_entries.OptionsFlow):
             "other_appointments": ("other_calendar", "other_prefix"),
             "holidays": ("holiday_calendar", "holiday_title", "holiday_mode"),
             "tests": ("assessment_calendar", "assessment_title"),
-            "homework": ("homework_list", "homework_title", "homework_bidirectional", "homework_include_appointment", "homework_include_day", "homework_include_week"),
+            "homework": ("homework_list", "homework_title", "homework_bidirectional", "homework_include_appointment", "homework_include_day", "homework_include_week", "homework_weekly_friday"),
             "absences": ("absence_remarks",),
             "live_activity": ("live_activity_targets", "live_activity_language", "live_activity_first_line_limit", "live_activity_second_line_limit"),
         }

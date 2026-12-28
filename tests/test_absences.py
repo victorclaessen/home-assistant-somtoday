@@ -414,6 +414,7 @@ def _coordinator(monkeypatch, **client):
         "appointment_items": AsyncMock(return_value=[]),
         "grades": AsyncMock(return_value=[]),
         "student_class": AsyncMock(return_value="1B"),
+        "grade_averages": AsyncMock(return_value=[]),
         "holidays": AsyncMock(return_value=[]),
         "assessments": AsyncMock(return_value=[]),
         "registrations": AsyncMock(return_value=_overview()),

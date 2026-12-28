@@ -33,7 +33,7 @@ from .holidays import holiday_status
 from .homework import HomeworkSync, lesson_homework
 from .absences import outstanding_measures, registration_snapshot
 from .changes import merge_changes
-from .grades import normalize_grades
+from .grades import normalize_averages, normalize_grades
 
 
 class SomtodayCoordinator(DataUpdateCoordinator[dict[str, Any]]):
@@ -132,6 +132,21 @@ class SomtodayCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 except (SomtodayApiError, ValueError, TypeError):
                     grades.setdefault(pupil_id, None)
             self._grades = grades
+            # Optional: the averages Somtoday publishes per subject. A school
+            # that does not publish them, or a failed read, leaves the grades
+            # untouched; the last known averages stay until the next success.
+            averages = getattr(self, "_grade_averages", {})
+            for pupil in students:
+                pupil_id = item_id(pupil)
+                try:
+                    averages[pupil_id] = normalize_averages(
+                        await self.client.grade_averages(pupil_id)
+                    )
+                except SomtodayAuthenticationError:
+                    raise
+                except (SomtodayApiError, ValueError, TypeError):
+                    averages.setdefault(pupil_id, None)
+            self._grade_averages = averages
             now = dt_util.now()
             # Optional: the pupil's class. It rarely changes, so it is read at
             # most every 6 hours; a failure keeps the last known class.
@@ -428,4 +443,5 @@ class SomtodayCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             "measures_by_student": self._measures,
             "grades_by_student": getattr(self, "_grades", {}),
             "class_by_student": getattr(self, "_classes", {}),
+            "grade_averages_by_student": getattr(self, "_grade_averages", {}),
         }

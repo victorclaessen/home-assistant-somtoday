@@ -2,7 +2,8 @@
 > [digital-IMEI/home-assistant-somtoday](https://github.com/digital-IMEI/home-assistant-somtoday),
 > maintained by [@victorclaessen](https://github.com/victorclaessen). It adds schedule
 > changes and cancellations (`afspraakitems`), Roostertoetsen and Afspraken calendars, a
-> Laatste cijfer sensor and a Klas sensor (stamgroep). All credit for the original integration goes to digital-IMEI;
+> Klas sensor (stamgroep), ticking homework off and **Reconfigure** to switch accounts.
+> Up to date with upstream v0.12.1. All credit for the original integration goes to digital-IMEI;
 > please report issues with this fork here, not upstream.
 # Somtoday for Home Assistant
 
@@ -10,9 +11,11 @@ An unofficial, community integration for school schedules. Runs inside Home Assi
 including Home Assistant Green; no separate server, add-on or companion script is needed.
 Not affiliated with Somtoday or Topicus. The underlying API is unofficial and may change.
 
+[Download the Edge / Chrome sign-in extension (ZIP)](https://raw.githubusercontent.com/digital-IMEI/home-assistant-somtoday/02bb06d6c5ed18a8130f9f17dd95358359c95c2e/downloads/Somtoday-inloghulp-1.1.0.zip) · [English instructions](oauth_rewriter/README.en.md) · [Nederlandse installatiehulp](oauth_rewriter/README.md)
+
 ## Features
 
-### Version 0.11.6 — production release
+### Current features
 
 Timetable Live Activities on iPhone and Live Updates on Android show the current
 lesson, upcoming subject and next classroom. Compact text, subject icons and silent
@@ -34,6 +37,9 @@ depends on school/account permissions and has not been confirmed for all account
 ### Available features
 
 - School dropdown and browser login (password stays on the school's login page).
+- Per-child **Laatste cijfer** sensor with up to 20 recent results in the `cijfers` attribute and,
+  when the school publishes them, the average per subject in `gemiddelden`. The averages are the
+  ones Somtoday calculated; the integration does not work them out from the grades.
 - Two source calendars per child: **Name · Rooster** with only category Rooster appointments and
   **Name · Schooldag** with one event from the first lesson start through the last lesson end.
 - Fork: **Name · Roostertoetsen** with tests scheduled in the timetable (category Toets) and
@@ -140,29 +146,36 @@ after 7 h 55 min, before iOS's 8-hour expiry. Cards are sent with sound disabled
 Read the [Companion Live Activities documentation](https://companion.home-assistant.io/docs/notifications/live-activities/)
 for supported app versions, configuration and platform limitations.
 
-## Signing in — read this before opening the login link
+## Signing in with Edge or Chrome
 
-### Optional Chrome/Edge login helper
+Already connected? Keep your account and settings. There is no need to sign in again after updating.
 
-The bundled [login helper](login_helper/) catches Somtoday's temporary callback
-locally and offers one-click insertion into the currently open Home Assistant
-configuration form. It is **optional**, requires a separately installed unpacked
-Chrome/Edge extension and has not been tested on every school's SSO provider.
+1. [Download the Somtoday extension (ZIP)](https://raw.githubusercontent.com/digital-IMEI/home-assistant-somtoday/02bb06d6c5ed18a8130f9f17dd95358359c95c2e/downloads/Somtoday-inloghulp-1.1.0.zip). Extract it to a permanent folder.
+2. In a regular desktop window, open `edge://extensions` or `chrome://extensions`.
+   Disable older Somtoday helpers, enable **Developer mode** and choose **Load unpacked**.
+   Select the folder containing `manifest.json`. Keep that folder in place.
+3. In Home Assistant, open the sign-in repair or select a school during setup.
+   Leave **Sign in manually** unchecked. Continue, click **Open website** and sign in.
+4. If My Home Assistant asks for your instance, check the address and port.
+   Return to the original dialog. No copying or toolbar click is required.
 
-1. Download this repository. Open `chrome://extensions` or `edge://extensions`,
-   enable Developer mode and choose **Load unpacked** → `login_helper`.
-2. Open Somtoday's login link **from the current HA setup dialog** and sign in.
-3. Return to the Home Assistant tab, open the helper icon and select **Fill and
-   submit**. If the field is not found, choose **Copy callback** and paste it.
-4. The temporary code is cleared after successful insertion, or expires after
-   five minutes. For expired codes, repeat login.
+[English guide](oauth_rewriter/README.en.md) · [Nederlandse uitleg](oauth_rewriter/README.md)
 
-A browser message about `somtoday://` having no registered handler is expected;
-Chromium sometimes adds `:443` to that URL. The extension normalizes it.
-Never paste a full callback URL in a GitHub issue: it is a temporary credential.
+The extension only listens for top-level redirects on two Somtoday hosts.
+It routes marked callbacks to the fixed My Home Assistant OAuth destination.
+It needs no access to the Home Assistant page, stores no codes and offers an optional
+readiness check via the toolbar icon. HA verifies its signed state and uses PKCE for the exchange.
+Never share a callback URL. Disable the extension after login if desired.
 
-The manual Developer Tools method below remains supported.
+If the browser stays on Somtoday, check that the new extension is enabled
+for Somtoday in the same browser profile. Close the pending flow and retry
+with **Sign in manually** if needed. Without the `my` integration, Home
+Assistant uses the manual flow automatically.
 
+### Manual sign-in without the rewriter
+
+The [legacy login helper](login_helper/) can copy the temporary callback
+for manual sign-in. Alternatively, follow the steps below.
 
 Use a desktop browser (Chrome, Edge or Firefox) for initial setup. A phone may open
 the Somtoday app before you can copy the return URL.
@@ -397,8 +410,17 @@ OAuth scopes shown in Google account settings alone do not establish the cause o
 
 ## Reauthentication, repairs and diagnostics
 
+### How long does a session last?
+
+Home Assistant renews the access token automatically when needed, using the
+refresh token issued by Somtoday. The integration has no three-week timer.
+Somtoday can expire or revoke the authorization and the integration cannot
+extend it beyond the period Somtoday permits. There is no confirmed fixed
+lifetime for all schools. If Somtoday rejects the refresh token, sign in
+again with the same account. Do not remove the integration.
+
 Expired Somtoday authorization raises HA's native reauthentication flow. Open the prompt
-in Settings → Repairs, complete the browser/callback login with the same account, and the
+in Settings → Repairs, sign in again with the same account, and the
 existing config entry is updated in place. Child identities must match; account changes are
 rejected to avoid accidentally exporting another child's schedule. Existing entity IDs,
 options and event markers are preserved. Temporary token-service/network outages retry
@@ -650,8 +672,8 @@ Supported placeholders: `{student}`, `{subject}`, `{topic}`.
   not a permission test: provider write access is checked by the actual sync operation.
 - Only HUISWERK assignments are included. Tests remain in the assessment calendar.
 - Explicit lesson deadlines keep their time where the list supports it. Day assignments
-  get a date. Weekly/undated assignments do not get an invented deadline. If a list cannot
-  represent the deadline, it appears in the description.
+  get a date. Weekly homework uses Friday of the last assigned week by default.
+  If a list cannot display a due date, the date appears in the description.
 - Progress is read only from a completion flag identifying the selected child. An unknown
   flag is not assumed to mean incomplete; no sibling's progress is copied.
 - Optional **Write completion back to Somtoday** remains experimental and off by default. It sends only completion
@@ -724,8 +746,15 @@ for the to-do list. All three default to enabled, preserving existing behavior.
 You can send only daily/weekly tasks to the list and keep lesson homework in
 calendar descriptions. Disabling a type stops its synchronization (including
 completion write-back); existing tasks are retained, not deleted. Re-enabling
-resumes synchronization. Weekly tasks without an explicit deadline stay undated.
-These selections do not affect homework in lesson descriptions.
+resumes synchronization. These selections do not affect homework in lesson descriptions.
+
+**Use Friday as the due date for weekly homework** is on by default for each student.
+Friday is a planning date in Home Assistant. It is calculated from the final week
+Somtoday supplies, falling back to the starting week when no end week is available.
+Switch it off to show the week number in the description without setting a due date.
+In both modes, the Friday determines whether a weekly task falls within the sync window.
+Tasks without a usable week number remain undated. The integration leaves old tasks
+outside the window untouched.
 
 ### Homework in lesson descriptions (beta.5)
 
