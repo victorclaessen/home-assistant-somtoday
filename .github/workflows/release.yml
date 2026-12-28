@@ -23,7 +23,7 @@ jobs:
       TARGET_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
     steps:
       - name: Check out validated revision
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
         with:
           ref: ${{ env.TARGET_SHA }}
           fetch-depth: 0   # history, for the release notes below

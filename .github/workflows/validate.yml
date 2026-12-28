@@ -4,14 +4,15 @@ on:
   push:
   pull_request:
   schedule:
-    - cron: "0 0 * * *"
+    # Weekly (Monday 05:17 UTC): catches changed HACS/hassfest rules
+    - cron: "17 5 * * 1"
 
 jobs:
   tests:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
         with:
           python-version: '3.14'
       - run: pip install homeassistant==2026.8.2 pytest pytest-asyncio
@@ -20,8 +21,8 @@ jobs:
   login-helper:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
         with:
           node-version: '22'
       - run: node --check login_helper/background.js && node --check login_helper/popup.js
@@ -31,20 +32,33 @@ jobs:
   hacs:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: hacs/action@main
+      - uses: actions/checkout@v6
+      # HACS reports a failed download from raw.githubusercontent.com as an
+      # invalid hacs.json, so try once more before failing the job.
+      - name: HACS validation
+        id: hacs
+        continue-on-error: true
+        uses: hacs/action@main
+        with:
+          category: integration
+      - name: Wait before retrying
+        if: steps.hacs.outcome == 'failure'
+        run: sleep 60
+      - name: HACS validation (retry)
+        if: steps.hacs.outcome == 'failure'
+        uses: hacs/action@main
         with:
           category: integration
 
   hassfest:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - uses: home-assistant/actions/hassfest@master
 
   translations:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - name: Check bundled login instructions
         run: python3 -m unittest discover -s tests -p test_translations.py -v
