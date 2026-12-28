@@ -1,6 +1,7 @@
 """Allowlisted diagnostics: no tokens, account IDs, names, schedules or calendar titles."""
 
 from homeassistant.const import __version__ as HA_VERSION
+from homeassistant.loader import async_get_integration
 
 from .const import DOMAIN
 
@@ -10,6 +11,7 @@ async def async_get_config_entry_diagnostics(hass, entry):
     data = coordinator.data if coordinator and coordinator.data else {}
     sync = data.get("sync_status", {})
     routes = entry.options.get("exports", {})
+    integration = await async_get_integration(hass, DOMAIN)
     destinations = []
     for index, route in enumerate(routes.values(), 1):
         if not isinstance(route, dict):
@@ -43,7 +45,7 @@ async def async_get_config_entry_diagnostics(hass, entry):
         ],
         "homework_sync_mode": data.get("homework_sync_status", {}).get("mode"),
         "export_ready": bool(getattr(coordinator, "export_ready", False)),
-        "version": "0.11.5",
+        "version": str(integration.version),
         "live_activity_enabled_count": sum(
             bool(route.get("live_activity_targets"))
             for route in routes.values()

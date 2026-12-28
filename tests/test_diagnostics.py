@@ -8,7 +8,7 @@ from custom_components.somtoday.diagnostics import async_get_config_entry_diagno
 
 
 @pytest.mark.asyncio
-async def test_diagnostics_contains_support_context_without_private_fields():
+async def test_diagnostics_contains_support_context_without_private_fields(integration_from_manifest):
     coordinator = SimpleNamespace(
         data={"homework_sync_status": {"mode": "waiting", "reasons": {"homework_source_unavailable": 1}}},
         last_update_success=True, export_ready=True,
@@ -33,5 +33,5 @@ async def test_diagnostics_contains_support_context_without_private_fields():
     assert result["assignment_source_results"][1]["count"] == 0
     assert result["assignment_source_errors"][0]["http_status"] == 403
     assert result["home_assistant_version"]
-    assert result["version"] == "0.11.5"
+    assert result["version"] == integration_from_manifest
     assert result["live_activity_enabled_count"] == 1
